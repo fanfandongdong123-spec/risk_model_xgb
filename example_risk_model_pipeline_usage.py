@@ -23,6 +23,7 @@ config = PipelineConfig(
     save_selected_data=True,  # Top N 选出后、正式训练前自动保存 Parquet
     feature_log_interval=100,  # 每处理100个特征输出一次进度
     prefilter_features=True,  # 先按样本键预过滤特征表；False 可切回原方式对比
+    convert_feature_types=False,  # 默认跳过特征数值转换和 float32 压缩
     xgb_params={
         "booster": "gbtree",
         "objective": "binary:logistic",

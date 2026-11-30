@@ -150,6 +150,7 @@ class PrefilterSQLTests(unittest.TestCase):
                 self.assertEqual(len(self.query(sql)), 6)
 
     def test_load_dataset_executes_generated_prefilter_sql(self):
+        self.config.convert_feature_types = True
         pipeline = RiskModelPipeline(self.config)
         pipeline.sample_cols = self.sample_cols
         metadata = ({"mf_a": "fa", "mf_b": "fb"}, {

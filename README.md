@@ -43,12 +43,15 @@ print("Parquet:", result.selected_data_path)
 | --- | --- |
 | 候选变量 | 未指定列表时，读取 `mf_` 前缀特征 |
 | 取数 | `prefilter_features=True`，先按样本键预过滤各特征表 |
+| 特征类型转换 | `convert_feature_types=False`，默认保留原类型；设为 `True` 时转数值并压缩为 `float32` |
 | 变量过滤 | 删除缺失率或单一值占比大于 95% 的变量 |
 | Top N | 初筛模型按 gain 排序，最多取 `top_n_feature=300` 个 |
 | 训练 | `num_boost_round=800`；参数通过 `config.xgb_params` 调整 |
 | 进度 | `feature_log_interval=100` 个特征；`verbose_eval=20` 轮 |
 
 已有 `seg_v` 时沿用其中的 `dev` / `val` 分组；否则默认随机抽取约 70% 的用户作为 Dev，其余作为 Val，同一用户保持同组。设置 `split_by_person=False` 则按行随机划分，不需要 `person_uuid`，同一用户可能出现在两组。
+
+默认跳过逐列特征类型转换，输入特征需已具备模型可使用的数值类型。如需沿用原来的自动数值转换和压缩，设置 `config.convert_feature_types=True`。标签校验仍正常执行。
 
 随机种子默认 `random_seed=42`；复现划分还要求数据和行顺序一致。如需自定义比例或覆盖已有分组：
 

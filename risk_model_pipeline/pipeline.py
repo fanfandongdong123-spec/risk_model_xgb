@@ -633,17 +633,20 @@ class RiskModelPipeline:
         return self.split_dataset(df).data
 
     def _reduce_memory(self, df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFrame:
-        with self._stage("特征数值转换与 float32 压缩"):
-            started = perf_counter()
-            for i, col in enumerate(feature_cols, 1):
-                if col in df.columns and df[col].dtype != "float32":
-                    df[col] = pd.to_numeric(df[col], errors="coerce").astype("float32")
-                self._feature_progress("类型转换", i, len(feature_cols), started)
+        if self.config.convert_feature_types:
+            with self._stage("特征数值转换与 float32 压缩"):
+                started = perf_counter()
+                for i, col in enumerate(feature_cols, 1):
+                    if col in df.columns and df[col].dtype != "float32":
+                        df[col] = pd.to_numeric(df[col], errors="coerce").astype("float32")
+                    self._feature_progress("类型转换", i, len(feature_cols), started)
+        else:
+            _log("跳过特征类型转换，保留原始特征类型 (convert_feature_types=False)")
 
-            if self.config.target_col in df.columns:
-                df[self.config.target_col] = self._target_values(
-                    df[self.config.target_col], self.config.xgb_params
-                )
+        if self.config.target_col in df.columns:
+            df[self.config.target_col] = self._target_values(
+                df[self.config.target_col], self.config.xgb_params
+            )
 
         return df
 

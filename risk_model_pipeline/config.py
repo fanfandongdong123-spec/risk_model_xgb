@@ -52,6 +52,7 @@ class PipelineConfig:
     save_selected_data: bool = True
     feature_log_interval: int = 100  # 逐列处理时每完成多少个特征输出一次进度
     prefilter_features: bool = True  # 先按去重样本键预过滤特征表；False 可切回直接关联
+    convert_feature_types: bool = False  # True: 特征转数值并压缩为 float32；默认保留原类型
 
     def presto_url(self) -> str:
         password = self.presto_password

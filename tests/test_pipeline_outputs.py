@@ -81,7 +81,11 @@ class PipelineOutputTests(unittest.TestCase):
         self.assertEqual(set(saved.columns) & set(self.df.filter(like="mf_").columns), set(result.selected_vars))
         self.assertNotIn("mf_missing", saved)
         self.assertNotIn("mf_constant", saved)
-        for stage in ("类型转换: 2/5", "缺失率统计: 2/5", "单一值统计:",
+        self.assertIn("跳过特征类型转换", logs)
+        self.assertNotIn("开始特征数值转换", logs)
+        for col in result.selected_vars:
+            self.assertEqual(result.data[col].dtype, original[col].dtype)
+        for stage in ("缺失率统计: 2/5", "单一值统计:",
                       "初筛模型训练: 1/3", "初筛模型训练: 3/3", "正式模型训练: 3/3",
                       "开始保存筛选后数据", "完整建模流程完成"):
             self.assertIn(stage, logs)
