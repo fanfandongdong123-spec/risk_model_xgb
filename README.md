@@ -108,7 +108,15 @@ result = calc_psi_iv_by_group(
 )
 psi_table = result.pivot(index="Variable", columns="t0_date", values="PSI")
 iv_table = result.pivot(index="Variable", columns="t0_date", values="IV")
+
+# 任意一个分组的 PSI > 0.05，就保留该变量的整行（所有分组）。
+psi_over_005 = psi_table.loc[psi_table.gt(0.05).any(axis=1)]
+
+# 同时查看这些变量对应的 IV。
+iv_over_005 = iv_table.reindex(psi_over_005.index)
 ```
+
+`psi_over_005` 保留的是任意分组 PSI 严格大于 0.05 的变量，不是所有分组都必须大于 0.05。筛选不修改原始 `result`、`psi_table` 或 `iv_table`。
 
 `date_base` 必须与实际分组值一致，日粒度需传具体日期。模型阈值和数据按 `float32` 处理，区间左闭右开，缺失值单独一箱；沿用本地 Pysam 的 `EPS=1e-30` 和 WOE 截断 `[-3, 3]`。标签须为 0/1，缺失标签只排除出 IV；单一类别组的 IV 返回 NaN。设置 `return_detail=True` 返回 `(result, bin_detail)`。支持数值树分裂，暂不支持原生类别分裂。
 
