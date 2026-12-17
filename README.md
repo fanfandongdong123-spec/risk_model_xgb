@@ -95,6 +95,79 @@ print(result.metrics_dev, result.metrics_val)
 
 `run()` 按 `num_boost_round` 固定轮数完成初筛及正式训练。需要验证集早停时，使用 `train_model()`；回归按验证集内置指标最小化早停，不计算 KS，返回指标按最佳轮数预测。二分类仍按 KS 最大化早停。目标字段须为有限数值，二分类须为 0/1。
 
+## 循环跑批：分批筛选特征并训练金额回归模型
+
+每批最多载入 4,000 个候选特征，按 gain 最多选 300 个。合并后再筛选最多 200 个，只有最终一轮保存 Parquet。先准备特征表名列表 `hs_fea_tb_lst_device`，将样本表和用户名替换为自己的配置。首次读取表结构时按提示输入密码。
+
+```python
+from risk_model_pipeline import PipelineConfig, RiskModelPipeline
+
+BATCH = 4000
+PER_BATCH_TOPN = 300
+FINAL_TOPN = 200
+
+config = PipelineConfig(
+    sample_table="hive_store.risk_model.your_sample_table",
+    feature_table_list=hs_fea_tb_lst_device,
+    presto_user="your_user",
+    target_col="bill_principal",
+    join_key_sample="application_id",
+    join_key_feature="main_iou_id",
+    split_by_person=True,
+    top_n_feature=PER_BATCH_TOPN,
+    save_selected_data=False,
+    output_dir="./data",
+    verbose_eval=100,
+)
+# 其余树参数沿用 PipelineConfig 默认值
+config.xgb_params.update({
+    "objective": "reg:squarederror",
+    "eval_metric": "rmse",
+    "learning_rate": 0.2,
+    "max_bin": 7,
+})
+pipeline = RiskModelPipeline(config)
+
+# 默认读取全部 mf_ 特征。已有候选列表时，把下一行换成
+# features = list(dict.fromkeys(mf_all))
+features = pipeline.get_all_features()
+if not features:
+    raise ValueError("候选特征为空，请检查特征表和字段前缀")
+
+merged = []
+batch_result = {}
+n_batches = (len(features) + BATCH - 1) // BATCH
+for i, start in enumerate(range(0, len(features), BATCH), 1):
+    chunk = features[start:start + BATCH]
+    print(f"批次 {i}/{n_batches}，候选特征 {len(chunk)} 个")
+    res = pipeline.run(var_lst=chunk)
+    merged.extend(res.selected_vars)
+    batch_result[i] = {
+        "selected_vars": res.selected_vars,
+        "dev_rmse": res.metrics_dev["rmse"],
+        "val_rmse": res.metrics_val["rmse"],
+        "lost_vars": res.lost_vars,
+    }
+    print(f"选中 {len(res.selected_vars)} 个，Dev / Val RMSE",
+          batch_result[i]["dev_rmse"], batch_result[i]["val_rmse"])
+    del res  # 释放对本批模型的引用
+
+merged = list(dict.fromkeys(merged))
+print("合并后候选特征数", len(merged))
+pipeline.config.top_n_feature = FINAL_TOPN
+pipeline.config.save_selected_data = True
+final_result = pipeline.run(var_lst=merged)
+model = final_result.model
+selected_vars = final_result.selected_vars
+print("最终选中特征数", len(selected_vars))
+print("Dev / Val RMSE", final_result.metrics_dev["rmse"], final_result.metrics_val["rmse"])
+print("Parquet", final_result.selected_data_path)
+```
+
+复用同一个 `pipeline` 可以缓存表结构。每次 `run()` 仍会重新取数、初筛和正式训练。分批筛选可能遗漏跨批次才有增益的特征，结果与一次性全量筛选可能不同。
+
+建议在样本表中预先固定 `seg_v`（`dev` / `val`），并确认标签为有限数值。各批按参与的特征表做内连接，先核对关联键唯一性和各批样本覆盖率。验证样本不一致时，不能直接用各批 RMSE 判断哪批特征更好。
+
 ## 独立计算 PSI / IV
 
 [psi_iv_xgb.py](psi_iv_xgb.py) 不依赖 Pysam，按模型切分阈值输出每个变量、每个分组的 PSI / IV：
