@@ -31,7 +31,7 @@ class PipelineConfig:
     feature_prefix: str = "mf_"
 
     num_boost_round: int = 800
-    verbose_eval: int | bool = 20
+    verbose_eval: int | bool = 100
     xgb_params: dict = field(default_factory=lambda: {
         "booster": "gbtree",
         "objective": "binary:logistic",

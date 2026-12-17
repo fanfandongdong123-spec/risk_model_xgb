@@ -96,7 +96,7 @@ result = pipeline.run()
 #     params=config.xgb_params,
 #     num_boost_round=2000,
 #     early_stopping_rounds=70,
-#     verbose_eval=50,
+#     verbose_eval=100,
 # )
 # xgb_model = train_result.model
 # train_ks = train_result.ks_dev

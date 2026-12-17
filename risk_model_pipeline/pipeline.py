@@ -35,7 +35,7 @@ class _TrainingProgress(xgb.callback.TrainingCallback):
 
     def after_iteration(self, model, epoch, evals_log):
         completed = epoch + 1
-        if completed == 1 or completed % self.period == 0 or completed == self.rounds:
+        if completed % self.period == 0 or completed == self.rounds:
             _log(
                 f"{self.stage}: {completed}/{self.rounds} 轮，"
                 f"耗时 {perf_counter() - self.started:.1f} 秒"
@@ -462,7 +462,7 @@ class RiskModelPipeline:
         params: dict | None = None,
         num_boost_round: int | None = None,
         early_stopping_rounds: int | None = 70,
-        verbose_eval: int | bool | None = 50,
+        verbose_eval: int | bool | None = None,
         auto_split: bool = True,
         train_frac: float = 0.7,
         random_state: int | None = None,

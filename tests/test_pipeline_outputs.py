@@ -86,7 +86,7 @@ class PipelineOutputTests(unittest.TestCase):
         for col in result.selected_vars:
             self.assertEqual(result.data[col].dtype, original[col].dtype)
         for stage in ("缺失率统计: 2/5", "单一值统计:",
-                      "初筛模型训练: 1/3", "初筛模型训练: 3/3", "正式模型训练: 3/3",
+                      "初筛模型训练: 2/3", "初筛模型训练: 3/3", "正式模型训练: 3/3",
                       "开始保存筛选后数据", "完整建模流程完成"):
             self.assertIn(stage, logs)
         self.assertLess(logs.index("保存筛选后数据为 Parquet完成"), logs.index("开始正式模型训练"))
@@ -119,7 +119,7 @@ class PipelineOutputTests(unittest.TestCase):
         self.assertFalse((self.root / "data").exists())
         self.assertEqual(result.data.seg_v.tolist(), df.seg_v.tolist())
         self.assertIn("开始初筛模型训练", logs)
-        self.assertNotIn("初筛模型训练: 1/3", logs)
+        self.assertNotIn("初筛模型训练: 2/3", logs)
 
     def test_file_survives_final_training_failure(self):
         original_train = pipeline_module.xgb.train

@@ -47,7 +47,7 @@ print("Parquet:", result.selected_data_path)
 | 变量过滤 | 删除缺失率或单一值占比大于 95% 的变量 |
 | Top N | 初筛模型按 gain 排序，最多取 `top_n_feature=300` 个 |
 | 训练 | `num_boost_round=800`；参数通过 `config.xgb_params` 调整 |
-| 进度 | `feature_log_interval=100` 个特征；`verbose_eval=20` 轮 |
+| 进度 | `feature_log_interval=100` 个特征，`verbose_eval=100` 轮。初筛、正式训练和单独训练默认每完成 100 轮输出进度，最后一轮也会输出。 |
 
 已有 `seg_v` 时沿用其中的 `dev` / `val` 分组；否则默认随机抽取约 70% 的用户作为 Dev，其余作为 Val，同一用户保持同组。设置 `split_by_person=False` 则按行随机划分，不需要 `person_uuid`，同一用户可能出现在两组。
 
