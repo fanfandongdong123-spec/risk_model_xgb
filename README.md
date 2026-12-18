@@ -99,12 +99,21 @@ print(result.metrics_dev, result.metrics_val)
 
 每批最多载入 4,000 个候选特征，按 gain 最多选 300 个。合并后再筛选最多 200 个，只有最终一轮保存 Parquet。先准备特征表名列表 `hs_fea_tb_lst_device`，将样本表和用户名替换为自己的配置。首次读取表结构时按提示输入密码。
 
+已有候选特征列表 `mf_all` 时直接运行下方示例。根据是否需要逐批评估，选择一种模式。
+
+| 模式 | 每批处理 | N 批加最终训练的拟合次数 |
+| --- | --- | --- |
+| `FAST_SCREEN = True`（默认） | 只用 Dev 训练初筛模型，保留特征名单，最终统一评估 RMSE | N + 2 |
+| `FAST_SCREEN = False` | 每批初筛后再用入选特征训练，额外报告每批 Dev / Val RMSE | 2N + 2 |
+
 ```python
+import xgboost as xgb
 from risk_model_pipeline import PipelineConfig, RiskModelPipeline
 
 BATCH = 4000
 PER_BATCH_TOPN = 300
 FINAL_TOPN = 200
+FAST_SCREEN = True
 
 config = PipelineConfig(
     sample_table="hive_store.risk_model.your_sample_table",
@@ -128,11 +137,32 @@ config.xgb_params.update({
 })
 pipeline = RiskModelPipeline(config)
 
-# 默认读取全部 mf_ 特征。已有候选列表时，把下一行换成
-# features = list(dict.fromkeys(mf_all))
-features = pipeline.get_all_features()
+# 分批前按原顺序去重。要遍历全部 mf_ 特征，可改用 pipeline.get_all_features()
+features = list(dict.fromkeys(mf_all))
 if not features:
     raise ValueError("候选特征为空，请检查特征表和字段前缀")
+
+def screen_batch(chunk):
+    if not FAST_SCREEN:
+        res = pipeline.run(var_lst=chunk)
+        print("本批 Dev / Val RMSE", res.metrics_dev["rmse"], res.metrics_val["rmse"])
+        return dict(selected_vars=res.selected_vars, lost_vars=res.lost_vars,
+                    dev_rmse=res.metrics_dev["rmse"], val_rmse=res.metrics_val["rmse"])
+
+    df, _, lost, cols = pipeline.load_dataset(chunk, include_all_sample_cols=False)
+    cols = pipeline.filter_by_missing(df, cols)
+    cols = pipeline.filter_by_single_value(df, cols)
+    if not cols:
+        raise ValueError("本批过滤后没有可用特征，请检查缺失率和单一值占比")
+    dev = df[config.seg_col].eq(config.dev_value)
+    if not dev.any() or not df[config.seg_col].eq(config.val_value).any():
+        raise ValueError("请检查本批 Dev / Val 样本覆盖情况")
+    train = xgb.DMatrix(df.loc[dev, cols], label=df.loc[dev, config.target_col])
+    del df
+    booster = xgb.train(config.xgb_params, train, num_boost_round=config.num_boost_round)
+    importance = pipeline.get_importance_df(booster, cols)
+    return dict(selected_vars=importance.head(PER_BATCH_TOPN)["feature"].tolist(),
+                lost_vars=lost)
 
 merged = []
 batch_result = {}
@@ -140,17 +170,10 @@ n_batches = (len(features) + BATCH - 1) // BATCH
 for i, start in enumerate(range(0, len(features), BATCH), 1):
     chunk = features[start:start + BATCH]
     print(f"批次 {i}/{n_batches}，候选特征 {len(chunk)} 个")
-    res = pipeline.run(var_lst=chunk)
-    merged.extend(res.selected_vars)
-    batch_result[i] = {
-        "selected_vars": res.selected_vars,
-        "dev_rmse": res.metrics_dev["rmse"],
-        "val_rmse": res.metrics_val["rmse"],
-        "lost_vars": res.lost_vars,
-    }
-    print(f"选中 {len(res.selected_vars)} 个，Dev / Val RMSE",
-          batch_result[i]["dev_rmse"], batch_result[i]["val_rmse"])
-    del res  # 释放对本批模型的引用
+    summary = screen_batch(chunk)
+    batch_result[i] = summary  # 不保留每批模型和训练数据
+    merged.extend(summary["selected_vars"])
+    print("选中特征数", len(summary["selected_vars"]), "未匹配数", len(summary["lost_vars"]))
 
 merged = list(dict.fromkeys(merged))
 print("合并后候选特征数", len(merged))
@@ -164,7 +187,7 @@ print("Dev / Val RMSE", final_result.metrics_dev["rmse"], final_result.metrics_v
 print("Parquet", final_result.selected_data_path)
 ```
 
-复用同一个 `pipeline` 可以缓存表结构。每次 `run()` 仍会重新取数、初筛和正式训练。分批筛选可能遗漏跨批次才有增益的特征，结果与一次性全量筛选可能不同。
+复用同一个 `pipeline` 可以缓存表结构。两种模式都会逐批取数，合并后重新取数并执行完整的 `run()`。快速模式适用于上面的无权重金额回归，批内直接调用 XGBoost，不输出每 100 轮的进度。分批筛选可能遗漏跨批次才有增益的特征，结果与一次性全量筛选可能不同。
 
 建议在样本表中预先固定 `seg_v`（`dev` / `val`），并确认标签为有限数值。各批按参与的特征表做内连接，先核对关联键唯一性和各批样本覆盖率。验证样本不一致时，不能直接用各批 RMSE 判断哪批特征更好。
 
